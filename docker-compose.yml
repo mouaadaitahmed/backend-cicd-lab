@@ -1,0 +1,140 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      SPRING_DB_PASSWORD: ${SPRING_DB_PASSWORD:-springpass}
+      EXPRESS_DB_PASSWORD: ${EXPRESS_DB_PASSWORD:-expresspass}
+      LARAVEL_DB_PASSWORD: ${LARAVEL_DB_PASSWORD:-laravelpass}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./database/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+      - ./database/express-schema.sql:/docker-entrypoint-initdb.d/02-express-schema.sql:ro
+      - ./database/benchmark/express.sql:/docker-entrypoint-initdb.d/03-express-benchmark.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    networks:
+      - backend
+
+  spring-api:
+    build: ./spring-api
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/spring_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: spring
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DB_PASSWORD:-springpass}
+      SPRING_JPA_DDL_AUTO: update
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-spring-a-changer-en-production-0123456789}
+      BENCHMARK_MODE: ${BENCHMARK_MODE:-false}
+      APP_SEED_ENABLED: "false"
+      APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:-admin}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-admin@example.com}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-Admin123!}
+    ports:
+      - "${SPRING_PORT:-8080}:8080"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - backend
+
+  express-api:
+    build: ./express-api
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: express
+      DB_PASSWORD: ${EXPRESS_DB_PASSWORD:-expresspass}
+      DB_NAME: product_db
+      JWT_SECRET: ${EXPRESS_JWT_SECRET:-dev-secret-express-a-changer}
+      JWT_REFRESH_SECRET: ${EXPRESS_JWT_REFRESH_SECRET:-dev-refresh-secret-express-a-changer}
+      JWT_EXPIRES_IN: 1h
+      JWT_REFRESH_EXPIRES_IN: 7d
+      CORS_ORIGIN: http://localhost:3000
+      BENCHMARK_MODE: ${BENCHMARK_MODE:-false}
+    ports:
+      - "${EXPRESS_PORT:-3000}:3000"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - backend
+
+  laravel-api:
+    build: ./laravel-api
+    restart: unless-stopped
+    environment:
+      APP_NAME: "Laravel API"
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:${LARAVEL_PORT:-8000}
+      APP_KEY: ${APP_KEY:?Définir APP_KEY dans le fichier .env (voir .env.example)}
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: ecommerce
+      DB_USERNAME: laravel
+      DB_PASSWORD: ${LARAVEL_DB_PASSWORD:-laravelpass}
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: sync
+      RUN_SEEDERS: "false"
+      BENCHMARK_MODE: ${BENCHMARK_MODE:-false}
+      L5_SWAGGER_GENERATE_ALWAYS: "true"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - backend
+
+  laravel-nginx:
+    build:
+      context: ./laravel-api
+      dockerfile: Dockerfile.nginx
+    restart: unless-stopped
+    ports:
+      - "${LARAVEL_PORT:-8000}:80"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    depends_on:
+      - laravel-api
+    networks:
+      - backend
+
+volumes:
+  mysql-data:
+
+networks:
+  backend:
+    driver: bridge
