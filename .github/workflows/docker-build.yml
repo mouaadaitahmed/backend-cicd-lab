@@ -41,7 +41,7 @@ jobs:
             dockerfile: ./laravel-api/Dockerfile.nginx
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Préparer Docker Buildx
         uses: docker/setup-buildx-action@v3
